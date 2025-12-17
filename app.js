@@ -1,5 +1,5 @@
 if (process.env.NODE_ENV !== "production") {
-    require("dotenv").config();
+  require("dotenv").config();
 }
 
 const express = require("express");
@@ -13,59 +13,52 @@ const flash = require("connect-flash");
 const passport = require("passport");
 const LocalStrategy = require("passport-local");
 
-const User = require("./models/user.js");
-const ExpressError = require("./utils/ExpressError.js");
+const User = require("./models/user");
+const ExpressError = require("./utils/ExpressError");
 
-// Routers
-const listingRouter = require("./routes/listing.js");
-const reviewRouter = require("./routes/review.js");
-const userRouter = require("./routes/user.js");
-const paymentRouter = require("./routes/payment.js"); // 🔹 Razorpay routes
+// Routes
+const listingRouter = require("./routes/listing");
+const reviewRouter = require("./routes/review");
+const userRouter = require("./routes/user");
+const paymentRouter = require("./routes/payment");
 
-// MongoDB Atlas URL
+// ---------------- DATABASE ----------------
 const dbUrl = process.env.ATLASDB_URL;
 
-// Connect to MongoDB
 mongoose
   .connect(dbUrl)
-  .then(() => {
-    console.log("✅ MongoDB connected to Atlas");
-  })
-  .catch((err) => {
-    console.error("❌ MongoDB connection error:", err);
-  });
+  .then(() => console.log("✅ MongoDB connected"))
+  .catch((err) => console.log("❌ MongoDB error:", err));
 
-// Middleware for parsing
+// ---------------- MIDDLEWARE ----------------
 app.use(express.urlencoded({ extended: true }));
-app.use(express.json()); // 🔹 needed for Razorpay fetch JSON body
+app.use(express.json());
 app.use(methodOverride("_method"));
 app.use(express.static(path.join(__dirname, "public")));
 
-// View engine
+// ---------------- VIEW ENGINE ----------------
 const ejsMate = require("ejs-mate");
 app.engine("ejs", ejsMate);
 app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
 
-// Session store
+// ---------------- SESSION STORE ----------------
 const store = MongoStore.create({
   mongoUrl: dbUrl,
-  crypto: {
-    secret: process.env.SECRET,
-  },
+  crypto: { secret: process.env.SECRET },
   touchAfter: 24 * 3600,
 });
 
-store.on("error", (err) => {
-  console.log("ERROR in MONGO SESSION STORE", err);
+store.on("error", (e) => {
+  console.log("❌ Session store error", e);
 });
 
-// Session config
 const sessionConfig = {
   store,
+  name: "wanderlust",
   secret: process.env.SECRET,
   resave: false,
-  saveUninitialized: true,
+  saveUninitialized: false,
   cookie: {
     httpOnly: true,
     expires: Date.now() + 7 * 24 * 60 * 60 * 1000,
@@ -73,51 +66,53 @@ const sessionConfig = {
   },
 };
 
+if (process.env.NODE_ENV === "production") {
+  sessionConfig.cookie.secure = true;
+}
+
 app.use(session(sessionConfig));
 app.use(flash());
 
-// Passport config
+// ---------------- PASSPORT ----------------
 app.use(passport.initialize());
 app.use(passport.session());
 passport.use(new LocalStrategy(User.authenticate()));
 passport.serializeUser(User.serializeUser());
 passport.deserializeUser(User.deserializeUser());
 
-// Flash & current user middleware
+// ---------------- GLOBAL LOCALS ----------------
 app.use((req, res, next) => {
   res.locals.currUser = req.user;
   res.locals.success = req.flash("success");
   res.locals.error = req.flash("error");
+  res.locals.MAP_TOKEN = process.env.MAP_TOKEN;
+  res.locals.RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
   next();
 });
 
-// Map & Razorpay keys for EJS
-app.locals.MAP_TOKEN = process.env.MAP_TOKEN;
-app.locals.RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
-
-// Root route
+// ---------------- ROUTES ----------------
 app.get("/", (req, res) => {
   res.redirect("/listings");
 });
 
-// Mount routers (after session + passport)
 app.use("/", userRouter);
 app.use("/listings", listingRouter);
 app.use("/listings/:id/reviews", reviewRouter);
-app.use("/payments", paymentRouter); // 🔹 Razorpay/payment routes
+app.use("/payments", paymentRouter);
 
-// 404 handler
+// ---------------- 404 ----------------
 app.all("*", (req, res, next) => {
   next(new ExpressError(404, "Page Not Found"));
 });
 
-// Error handler
+// ---------------- ERROR HANDLER ----------------
 app.use((err, req, res, next) => {
   const { statusCode = 500, message = "Something went wrong" } = err;
   res.status(statusCode).render("error", { message });
 });
 
-// Start server
-app.listen(8080, () => {
-  console.log("Server started on port 8080");
+// ---------------- START SERVER ----------------
+const PORT = process.env.PORT || 8080;
+app.listen(PORT, () => {
+  console.log(`🚀 Server running on port ${PORT}`);
 });
