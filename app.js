@@ -67,8 +67,10 @@ const sessionConfig = {
 };
 
 if (process.env.NODE_ENV === "production") {
+  app.set("trust proxy", 1); // 🔥 REQUIRED for Render
   sessionConfig.cookie.secure = true;
 }
+
 
 app.use(session(sessionConfig));
 app.use(flash());
