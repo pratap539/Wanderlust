@@ -31,6 +31,17 @@
         <p class="card-text">
           <%= listing.country %>
         </p>
+
+        <!-- 🔹 Reserve / Pay button -->
+        <% if (currUser) { %>
+          <button id="reserveBtn" class="btn btn-outline-danger mt-3">
+            Reserve & Pay
+          </button>
+        <% } else { %>
+          <p class="text-muted mt-3">
+            <a href="/login">Login</a> to reserve this stay.
+          </p>
+        <% } %>
       </div>
     </div>
 
@@ -133,13 +144,86 @@
       </div>
     <% } %>
   </div>
-  
-  
-  
 </div>
 
+<!-- 🔹 Razorpay payment script -->
+<% if (currUser) { %>
+<script>
+  const reserveBtn = document.getElementById('reserveBtn');
+  if (reserveBtn) {
+    reserveBtn.addEventListener('click', async function (e) {
+      e.preventDefault();
 
+      const listingId = "<%= listing._id %>";
+      const amount = Number("<%= listing.price %>"); // in rupees
 
+      try {
+        // 1) Create order on server
+        const res = await fetch('/payments/create-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            listingId,
+            amount,
+            dates: {} // you can send dates later
+          })
+        });
 
+        const data = await res.json();
+        if (!data.order) {
+          alert('Failed to create order');
+          return;
+        }
 
+        const order = data.order;
 
+        // 2) Open Razorpay checkout
+        const options = {
+          key: "<%= RAZORPAY_KEY_ID %>", // from app.locals
+          amount: order.amount,
+          currency: order.currency,
+          name: "Wanderlust",
+          description: "Booking payment",
+          order_id: order.id,
+          handler: async function (response) {
+            // 3) Send details to server to verify & save booking
+            const verifyRes = await fetch('/payments/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                listingId: listingId,
+                dates: {}
+              })
+            });
+
+            const verifyData = await verifyRes.json();
+            if (verifyData.success) {
+              alert('Payment successful! Booking saved.');
+              window.location.href = '/listings';
+            } else {
+              alert('Payment verification failed.');
+            }
+          },
+          prefill: {
+            name: "<%= (currUser && currUser.username) ? currUser.username : '' %>",
+            email: "<%= (currUser && currUser.email) ? currUser.email : '' %>"
+          },
+          theme: {
+            color: "#fe424d"
+          }
+        };
+
+        const rzp = new Razorpay(options);
+        rzp.open();
+
+      } catch (err) {
+        console.error(err);
+        alert('Something went wrong while starting payment');
+      }
+    });
+  }
+</script>
+<% } %>
